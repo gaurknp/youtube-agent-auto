@@ -18,7 +18,7 @@ from .tools_runner import (
     run_title_lint,
 )
 from .youtube_fetcher import fetch_channel_feed
-from .youtube_publisher import publish_video
+from .youtube_publisher import get_publish_history, publish_video
 from .video_renderer import render_bundle_video
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -500,7 +500,15 @@ def run_autopilot(
         viral_res = run_yt_viral(channels=effective_channels, min_multiple=1.5)
         outliers = viral_res.get("outliers") or []
         if outliers:
-            top = outliers[0]
+            # Pick the highest viral outlier that hasn't already been published
+            published_titles = " ".join(str(h.get("title", "")).lower() for h in get_publish_history())
+            chosen = outliers[0]
+            for cand in outliers:
+                stem = cand.get("title", "").split("|")[0].strip()[:24].lower()
+                if stem and stem not in published_titles:
+                    chosen = cand
+                    break
+            top = chosen
             viral_notes = f"Inspired by viral outlier ({top.get('multiple')}x median, {top.get('formula')}): {top.get('title')}"
             if auto_topic:
                 raw_t = top.get("title", "Trending Song").split("|")[0].strip()[:52]

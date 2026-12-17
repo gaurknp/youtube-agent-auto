@@ -1,6 +1,7 @@
 """Automated Scenic 9:16 Music Video Reel & Thumbnail Renderer using Pillow + imageio-ffmpeg."""
 from __future__ import annotations
 
+import hashlib
 import math
 import struct
 import subprocess
@@ -53,6 +54,21 @@ def _find_scenic_backgrounds() -> list[Path]:
     )
 
 
+def _pick_scenes(bgs: list[Path], seed_text: str, count: int = 3) -> list[Path]:
+    if not bgs:
+        return []
+    h = int(hashlib.sha256(seed_text.encode("utf-8")).hexdigest()[:8], 16)
+    ordered = [bgs[(h + i) % len(bgs)] for i in range(len(bgs))]
+    # Deduplicate while preserving rotated order
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for p in ordered:
+        if p not in seen:
+            seen.add(p)
+            unique.append(p)
+    return unique[:count]
+
+
 def render_thumbnail(
     out_path: Path,
     title: str,
@@ -61,7 +77,7 @@ def render_thumbnail(
 ) -> Path:
     """Render a 1280x720 scenic YouTube thumbnail PNG."""
     w, h = 1280, 720
-    bgs = _find_scenic_backgrounds()
+    bgs = _pick_scenes(_find_scenic_backgrounds(), title, count=1)
     if bgs:
         base = ImageOps.fit(Image.open(bgs[0]).convert("RGB"), (w, h), method=Image.Resampling.LANCZOS)
         # Subtle dark bottom gradient for readability
@@ -94,14 +110,15 @@ def render_thumbnail(
     return out_path
 
 
-def _write_melody_wav(wav_path: Path, duration_sec: float, sample_rate: int = 22050) -> None:
-    """Synthesize a warm Am-F-C-G lofi/romantic chord progression + gentle beat."""
-    chords = [
-        [220.00, 261.63, 329.63, 440.00],  # Am
-        [174.61, 220.00, 261.63, 349.23],  # F
-        [130.81, 196.00, 261.63, 329.63],  # C
-        [196.00, 246.94, 293.66, 392.00],  # G
+def _write_melody_wav(wav_path: Path, duration_sec: float, seed_text: str = "", sample_rate: int = 22050) -> None:
+    """Synthesize a warm lofi/romantic chord progression + gentle beat in a unique key per title."""
+    progressions = [
+        [[220.00, 261.63, 329.63, 440.00], [174.61, 220.00, 261.63, 349.23], [130.81, 196.00, 261.63, 329.63], [196.00, 246.94, 293.66, 392.00]],  # Am-F-C-G
+        [[293.66, 349.23, 440.00, 523.25], [220.00, 261.63, 329.63, 440.00], [233.08, 293.66, 349.23, 466.16], [261.63, 329.63, 392.00, 523.25]],  # Dm-Am-Bb-C
+        [[164.81, 196.00, 246.94, 329.63], [130.81, 164.81, 196.00, 261.63], [196.00, 246.94, 293.66, 392.00], [146.83, 185.00, 220.00, 293.66]],  # Em-C-G-D
     ]
+    h = int(hashlib.sha256((seed_text or "default").encode("utf-8")).hexdigest()[:8], 16)
+    chords = progressions[h % len(progressions)]
     total_samples = int(duration_sec * sample_rate)
     beat_period = 0.5
     with wave.open(str(wav_path), "wb") as wf:
@@ -139,13 +156,13 @@ def render_music_reel(
     video_path = out_dir / "video.mp4"
 
     w, h, fps = 720, 1280, 30
-    bgs = _find_scenic_backgrounds()
+    bgs = _pick_scenes(_find_scenic_backgrounds(), song_title, count=3)
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         wav_path = tmp / "melody.wav"
-        _write_melody_wav(wav_path, float(duration_sec))
+        _write_melody_wav(wav_path, float(duration_sec), seed_text=song_title)
         audio_input = audio_path if (audio_path and Path(audio_path).is_file()) else str(wav_path)
 
         # Prepare clean 720x1280 scenic clips with smooth Ken Burns zoompan via ffmpeg
