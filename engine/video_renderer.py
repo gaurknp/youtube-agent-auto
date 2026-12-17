@@ -1,8 +1,7 @@
-"""Automated Music Video Reel (9:16 Shorts) & HD Video Renderer using Pillow + imageio-ffmpeg."""
+"""Automated Scenic 9:16 Music Video Reel & Thumbnail Renderer using Pillow + imageio-ffmpeg."""
 from __future__ import annotations
 
 import math
-import re
 import struct
 import subprocess
 import tempfile
@@ -11,8 +10,11 @@ import wave
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 import imageio_ffmpeg
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+BACKGROUNDS_DIR = ROOT_DIR / "assets" / "backgrounds"
 
 
 def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -42,27 +44,13 @@ def _gradient_bg(w: int, h: int, top_rgb: tuple[int, int, int], bot_rgb: tuple[i
     return img
 
 
-def _draw_wrapped(
-    draw: ImageDraw.ImageDraw,
-    text: str,
-    x: int,
-    y: int,
-    max_chars: int,
-    font: Any,
-    fill: tuple[int, int, int],
-    line_gap: int = 12,
-    center_w: int | None = None,
-) -> int:
-    lines = textwrap.wrap(text.strip(), width=max_chars) or [""]
-    cur_y = y
-    for line in lines[:5]:
-        bbox = draw.textbbox((0, 0), line, font=font)
-        lw = bbox[2] - bbox[0]
-        lh = bbox[3] - bbox[1]
-        draw_x = (center_w - lw) // 2 if center_w else x
-        draw.text((draw_x, cur_y), line, font=font, fill=fill)
-        cur_y += lh + line_gap
-    return cur_y
+def _find_scenic_backgrounds() -> list[Path]:
+    if not BACKGROUNDS_DIR.is_dir():
+        return []
+    return sorted(
+        p for p in BACKGROUNDS_DIR.iterdir()
+        if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
+    )
 
 
 def render_thumbnail(
@@ -71,30 +59,43 @@ def render_thumbnail(
     thumb_text: str = "SURMASTI",
     channel_name: str = "SurMasti",
 ) -> Path:
-    """Render a 1280x720 high-contrast YouTube thumbnail PNG."""
+    """Render a 1280x720 scenic YouTube thumbnail PNG."""
     w, h = 1280, 720
-    img = _gradient_bg(w, h, (24, 10, 46), (110, 22, 78))
+    bgs = _find_scenic_backgrounds()
+    if bgs:
+        base = ImageOps.fit(Image.open(bgs[0]).convert("RGB"), (w, h), method=Image.Resampling.LANCZOS)
+        # Subtle dark bottom gradient for readability
+        overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        odraw = ImageDraw.Draw(overlay)
+        for y in range(h // 2, h):
+            alpha = int(175 * ((y - h // 2) / (h // 2)))
+            odraw.line([(0, y), (w, y)], fill=(10, 12, 24, alpha))
+        img = Image.alpha_composite(base.convert("RGBA"), overlay).convert("RGB")
+    else:
+        img = _gradient_bg(w, h, (24, 10, 46), (110, 22, 78))
+
     draw = ImageDraw.Draw(img)
+    f_badge = _load_font(34, bold=True)
+    f_title = _load_font(54, bold=True)
 
-    draw.rectangle([(0, 0), (24, h)], fill=(255, 196, 0))
-    draw.rounded_rectangle([(70, 64), (560, 140)], radius=18, fill=(255, 196, 0))
+    badge = (thumb_text or "SURMASTI").upper()[:22]
+    draw.rounded_rectangle([(56, 48), (380, 108)], radius=14, fill=(255, 196, 0))
+    draw.text((78, 58), badge, font=f_badge, fill=(18, 12, 38))
 
-    f_badge = _load_font(40, bold=True)
-    f_title = _load_font(64, bold=True)
-    f_brand = _load_font(34, bold=True)
-
-    badge = (thumb_text or "SURMASTI").upper()[:24]
-    draw.text((96, 78), badge, font=f_badge, fill=(18, 12, 38))
-    _draw_wrapped(draw, title, 74, 190, max_chars=24, font=f_title, fill=(255, 255, 255), line_gap=18)
-    draw.text((74, 630), f"{channel_name}  •  Music & Reels", font=f_brand, fill=(255, 215, 130))
+    lines = textwrap.wrap(title.strip(), width=32)[:2]
+    cur_y = 540
+    for line in lines:
+        draw.text((58, cur_y + 2), line, font=f_title, fill=(0, 0, 0))
+        draw.text((56, cur_y), line, font=f_title, fill=(255, 255, 255))
+        cur_y += 66
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(str(out_path), format="PNG")
     return out_path
 
 
-def _write_melody_wav(wav_path: Path, duration_sec: float, sample_rate: int = 22050) -> list[float]:
-    """Synthesize an Am-F-C-G lofi/romantic chord progression + soft beat, returning per-frame energy."""
+def _write_melody_wav(wav_path: Path, duration_sec: float, sample_rate: int = 22050) -> None:
+    """Synthesize a warm Am-F-C-G lofi/romantic chord progression + gentle beat."""
     chords = [
         [220.00, 261.63, 329.63, 440.00],  # Am
         [174.61, 220.00, 261.63, 349.23],  # F
@@ -102,148 +103,141 @@ def _write_melody_wav(wav_path: Path, duration_sec: float, sample_rate: int = 22
         [196.00, 246.94, 293.66, 392.00],  # G
     ]
     total_samples = int(duration_sec * sample_rate)
-    beat_period = 0.5  # 120 BPM
-    energies: list[float] = []
-    frame_samples = sample_rate // 15  # 15 fps energy buckets
-
+    beat_period = 0.5
     with wave.open(str(wav_path), "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
         wf.setframerate(sample_rate)
         frames = bytearray()
-        acc = 0.0
         for n in range(total_samples):
             t = n / sample_rate
-            chord_idx = int(t // 3.0) % len(chords)
-            freqs = chords[chord_idx]
-            # Warm pad + gentle melody shimmer
+            freqs = chords[int(t // 3.5) % len(chords)]
             pad = sum(math.sin(2.0 * math.pi * f * t) for f in freqs) / len(freqs)
             mel_f = freqs[int(t * 2) % len(freqs)] * 2.0
             mel = 0.25 * math.sin(2.0 * math.pi * mel_f * t) * math.exp(-((t % 0.5) * 4.5))
-            # Soft kick on beat
             bt = t % beat_period
-            kick = 0.45 * math.sin(2.0 * math.pi * (95.0 - 50.0 * bt) * bt) * math.exp(-bt * 18.0)
-
+            kick = 0.42 * math.sin(2.0 * math.pi * (95.0 - 50.0 * bt) * bt) * math.exp(-bt * 18.0)
             env = min(1.0, t / 0.6) * min(1.0, (duration_sec - t) / 0.8)
             sig = (pad * 0.55 + mel + kick) * max(0.0, env)
-            acc += abs(sig)
-            if (n + 1) % frame_samples == 0:
-                energies.append(min(1.0, acc / frame_samples * 2.2))
-                acc = 0.0
             sample = int(max(-32767, min(32767, sig * 14000)))
             frames.extend(struct.pack("<h", sample))
         wf.writeframes(bytes(frames))
-    return energies
 
 
 def render_music_reel(
     out_dir: Path,
     song_title: str,
     mood_lines: list[str] | None = None,
-    thumb_text: str = "NEW REEL",
+    thumb_text: str = "SURMASTI",
     channel_name: str = "SurMasti",
     audio_path: str = "",
-    duration_sec: int = 12,
+    duration_sec: int = 14,
 ) -> dict[str, str]:
-    """Render a vertical 9:16 (720x1280) animated Music Video Reel / YouTube Short."""
+    """Render a vertical 9:16 (720x1280, 30fps) scenic cinematic Music Reel / YouTube Short."""
     out_dir.mkdir(parents=True, exist_ok=True)
     thumb_path = render_thumbnail(out_dir / "thumbnail.png", title=song_title, thumb_text=thumb_text, channel_name=channel_name)
     video_path = out_dir / "video.mp4"
 
-    w, h, fps = 720, 1280, 15
-    total_frames = duration_sec * fps
-    lines = mood_lines or [
-        "Feel the Music. Live the Moment.",
-        "Har Sur Mein Khushi, Har Pal Mein Masti",
-        f"Now Playing: {song_title[:42]}",
-        "Like, Share & Subscribe to SurMasti",
-    ]
-
-    f_badge = _load_font(28, bold=True)
-    f_title = _load_font(44, bold=True)
-    f_lyric = _load_font(34, bold=True)
-    f_sub = _load_font(24, bold=False)
-
+    w, h, fps = 720, 1280, 30
+    bgs = _find_scenic_backgrounds()
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         wav_path = tmp / "melody.wav"
-        energies = _write_melody_wav(wav_path, float(duration_sec))
+        _write_melody_wav(wav_path, float(duration_sec))
         audio_input = audio_path if (audio_path and Path(audio_path).is_file()) else str(wav_path)
 
-        for idx in range(total_frames):
-            t = idx / fps
-            energy = energies[idx] if idx < len(energies) else 0.5
-            # Smoothly shifting music-video palette
-            c1 = (int(22 + 18 * math.sin(t * 0.7)), int(10 + 10 * math.cos(t * 0.5)), int(52 + 25 * math.sin(t * 0.4)))
-            c2 = (int(120 + 40 * math.cos(t * 0.6)), int(22 + 18 * math.sin(t * 0.8)), int(76 + 30 * math.sin(t * 0.5)))
-            img = _gradient_bg(w, h, c1, c2)
-            draw = ImageDraw.Draw(img)
+        # Prepare clean 720x1280 scenic clips with smooth Ken Burns zoompan via ffmpeg
+        if bgs:
+            clip_paths: list[Path] = []
+            n_scenes = min(len(bgs), 3)
+            sec_per_scene = max(4, math.ceil(duration_sec / n_scenes) + 1)
+            frames_per_scene = sec_per_scene * fps
+            for i, bg in enumerate(bgs[:n_scenes]):
+                # Upscale slightly so zoompan is razor sharp
+                prepped = tmp / f"scene_prep_{i}.png"
+                fitted = ImageOps.fit(Image.open(bg).convert("RGB"), (1080, 1920), method=Image.Resampling.LANCZOS)
+                fitted.save(str(prepped), format="PNG")
 
-            # Top #SHORTS / SURMASTI pill
-            draw.rounded_rectangle([(200, 75), (520, 128)], radius=24, fill=(255, 196, 0))
-            draw.text((242, 86), f"{channel_name.upper()}  •  REEL", font=f_badge, fill=(20, 12, 38))
+                clip_out = tmp / f"clip_{i}.mp4"
+                # Alternate gentle zoom-in and gentle zoom-out
+                zoom_expr = (
+                    "min(zoom+0.0008,1.12)" if i % 2 == 0
+                    else "if(lte(zoom,1.0),1.12,max(1.001,zoom-0.0008))"
+                )
+                vf = (
+                    f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+                    f":d={frames_per_scene}:s={w}x{h}:fps={fps},format=yuv420p"
+                )
+                p = subprocess.run(
+                    [ffmpeg_exe, "-y", "-loop", "1", "-i", str(prepped), "-vf", vf, "-t", str(sec_per_scene), "-c:v", "libx264", str(clip_out)],
+                    capture_output=True, text=True, timeout=120,
+                )
+                if p.returncode != 0:
+                    raise RuntimeError(f"ffmpeg clip render failed: {p.stderr[-300:]}")
+                clip_paths.append(clip_out)
 
-            # Pulsing vinyl / music disc centerpiece
-            cx, cy = w // 2, 430
-            pulse = int(18 * energy + 8 * math.sin(t * 4.0))
-            r_outer = 165 + pulse
-            draw.ellipse([(cx - r_outer, cy - r_outer), (cx + r_outer, cy + r_outer)], outline=(255, 196, 0), width=5)
-            draw.ellipse([(cx - 140, cy - 140), (cx + 140, cy + 140)], fill=(18, 14, 34), outline=(220, 140, 255), width=3)
-            # Rotating vinyl groove dot
-            ang = t * 2.2
-            gx, gy = int(cx + 95 * math.cos(ang)), int(cy + 95 * math.sin(ang))
-            draw.ellipse([(gx - 10, gy - 10), (gx + 10, gy + 10)], fill=(255, 196, 0))
-            draw.ellipse([(cx - 32, cy - 32), (cx + 32, cy + 32)], fill=(255, 196, 0))
-            draw.text((cx - 12, cy - 18), "♪", font=f_title, fill=(18, 12, 38))
-
-            # Song Title
-            _draw_wrapped(draw, song_title, 48, 650, max_chars=24, font=f_title, fill=(255, 255, 255), line_gap=10, center_w=w)
-
-            # Rotating Lyric / Mood Line
-            lyric = lines[int(t // 3.0) % len(lines)]
-            _draw_wrapped(draw, lyric, 56, 860, max_chars=30, font=f_lyric, fill=(255, 215, 130), line_gap=8, center_w=w)
-
-            # 24-bar animated music equalizer
-            num_bars = 24
-            bar_w = 16
-            gap = 8
-            start_x = (w - (num_bars * (bar_w + gap) - gap)) // 2
-            base_y = 1140
-            for b in range(num_bars):
-                wave_h = 26 + int((110 * energy + 45) * abs(math.sin(t * 5.5 + b * 0.45)))
-                bx = start_x + b * (bar_w + gap)
-                color = (255, 196, 0) if b % 2 == 0 else (232, 121, 249)
-                draw.rounded_rectangle([(bx, base_y - wave_h), (bx + bar_w, base_y)], radius=6, fill=color)
-
-            # Progress bar
-            prog = int(w * ((idx + 1) / total_frames))
-            draw.rectangle([(0, h - 10), (w, h)], fill=(40, 28, 60))
-            draw.rectangle([(0, h - 10), (prog, h)], fill=(255, 196, 0))
-            draw.text((220, 1185), "#Shorts  #SurMasti  #Music", font=f_sub, fill=(210, 200, 235))
-
-            img.save(str(tmp / f"frame_{idx:04d}.png"), format="PNG")
-
-        cmd = [
-            ffmpeg_exe, "-y",
-            "-framerate", str(fps),
-            "-i", str(tmp / "frame_%04d.png"),
-            "-i", audio_input,
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "24",
-            "-c:a", "aac", "-b:a", "128k",
-            "-shortest",
-            str(video_path),
-        ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-        if proc.returncode != 0 or not video_path.is_file():
-            raise RuntimeError(f"ffmpeg reel render failed: {proc.stderr[-300:]}")
+            # Crossfade clips together + mix melodic stereo audio
+            if len(clip_paths) == 1:
+                cmd = [
+                    ffmpeg_exe, "-y",
+                    "-i", str(clip_paths[0]), "-i", audio_input,
+                    "-t", str(duration_sec),
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+                    "-shortest", str(video_path),
+                ]
+            else:
+                inputs = []
+                for cp in clip_paths:
+                    inputs.extend(["-i", str(cp)])
+                inputs.extend(["-i", audio_input])
+                fade = 0.8
+                offset1 = sec_per_scene - fade
+                if len(clip_paths) == 2:
+                    fc = f"[0:v][1:v]xfade=transition=fade:duration={fade}:offset={offset1},format=yuv420p[v]"
+                else:
+                    offset2 = (sec_per_scene * 2) - (fade * 2)
+                    fc = (
+                        f"[0:v][1:v]xfade=transition=fade:duration={fade}:offset={offset1}[v01];"
+                        f"[v01][2:v]xfade=transition=fade:duration={fade}:offset={offset2},format=yuv420p[v]"
+                    )
+                audio_idx = len(clip_paths)
+                cmd = [
+                    ffmpeg_exe, "-y", *inputs,
+                    "-filter_complex", fc,
+                    "-map", "[v]", "-map", f"{audio_idx}:a",
+                    "-t", str(duration_sec),
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+                    "-shortest", str(video_path),
+                ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            if proc.returncode != 0 or not video_path.is_file():
+                raise RuntimeError(f"ffmpeg xfade failed: {proc.stderr[-300:]}")
+        else:
+            # Fallback if no backgrounds exist
+            bg_img = _gradient_bg(w, h, (20, 14, 42), (76, 26, 86))
+            bg_png = tmp / "fallback.png"
+            bg_img.save(str(bg_png), format="PNG")
+            proc = subprocess.run(
+                [
+                    ffmpeg_exe, "-y", "-loop", "1", "-i", str(bg_png), "-i", audio_input,
+                    "-t", str(duration_sec), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    "-r", str(fps), "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-shortest", str(video_path),
+                ],
+                capture_output=True, text=True, timeout=120,
+            )
+            if proc.returncode != 0 or not video_path.is_file():
+                raise RuntimeError(f"ffmpeg fallback failed: {proc.stderr[-300:]}")
 
     return {
         "video_path": str(video_path),
         "thumbnail_path": str(thumb_path),
         "duration_sec": str(duration_sec),
-        "format": "9:16_reel",
+        "format": "9:16_scenic_reel",
+        "scenes_used": str(len(bgs[:3])),
     }
 
 
@@ -256,17 +250,10 @@ def render_bundle_video(
     viral_info: dict[str, Any] | None = None,
     sec_per_slide: int = 4,
 ) -> dict[str, str]:
-    """Render a real 9:16 Music Reel for music channels, or 16:9 HD video."""
-    mood_lines = [
-        hook_text[:80] if hook_text else "Feel the Music. Live the Moment.",
-        "Har Sur Mein Khushi, Har Pal Mein Masti",
-        f"Inspired by: {viral_info.get('title', title)[:45]}" if viral_info else f"SurMasti  •  {title[:40]}",
-        "Like, Share & Subscribe to SurMasti ♪",
-    ]
+    """Render a real 9:16 scenic Music Reel + thumbnail for the bundle."""
     return render_music_reel(
         out_dir=out_dir,
         song_title=title,
-        mood_lines=mood_lines,
-        thumb_text=thumb_text or "NEW REEL",
+        thumb_text=thumb_text or "SURMASTI",
         channel_name="SurMasti",
     )
