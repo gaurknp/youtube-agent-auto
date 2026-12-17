@@ -486,23 +486,36 @@ def run_autopilot(
 ) -> dict[str, Any]:
     """Run the full automated YouTube pipeline across all applicable skills & tools."""
     steps: list[dict[str, Any]] = []
+    auto_topic = topic.strip().lower() in ("", "auto")
+    effective_channels = channels or (load_settings().get("niche_channels") if auto_topic else [])
 
-    # 1. Weekly Plan
-    plan_res = run_yt_plan(hours_per_week=hours_per_week, niche=topic)
-    steps.append({"step": "yt-plan", "status": "done", "summary": f"Planned {hours_per_week}h/wk schedule"})
-
-    # 2. Viral Outliers (if channels provided)
+    # 1. Viral Outliers FIRST (scan YouTube niche channels & pick #1 viral inspiration)
     viral_res = None
-    if channels:
-        viral_res = run_yt_viral(channels=channels, min_multiple=1.5)
+    viral_notes = ""
+    if effective_channels:
+        viral_res = run_yt_viral(channels=effective_channels, min_multiple=1.5)
+        outliers = viral_res.get("outliers") or []
+        if outliers:
+            top = outliers[0]
+            viral_notes = f"Inspired by viral outlier ({top.get('multiple')}x median, {top.get('formula')}): {top.get('title')}"
+            if auto_topic:
+                topic = f"{top.get('title', 'YouTube Automation')[:60]} — Related Guide"
+        elif auto_topic:
+            topic = "YouTube Automation & Viral Hook Systems"
         steps.append({
             "step": "yt-viral",
             "status": "done",
-            "summary": f"Scanned {viral_res['total_videos']} videos, found {len(viral_res['outliers'])} outliers",
+            "summary": f"Scanned {viral_res['total_videos']} YouTube videos, found {len(outliers)} viral outliers",
         })
+    elif auto_topic:
+        topic = "YouTube Automation & Viral Hook Systems"
 
-    # 3. Script + 5 Scored Hooks
-    script_res = run_yt_script(topic=topic)
+    # 2. Weekly Plan
+    plan_res = run_yt_plan(hours_per_week=hours_per_week, niche=topic)
+    steps.append({"step": "yt-plan", "status": "done", "summary": f"Planned {hours_per_week}h/wk schedule"})
+
+    # 3. Script + 5 Scored Hooks (guided by viral outlier if found)
+    script_res = run_yt_script(topic=topic, notes=viral_notes)
     steps.append({
         "step": "yt-script",
         "status": "done",

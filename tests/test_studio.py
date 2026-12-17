@@ -247,6 +247,30 @@ class TestYouTubeAgentStudio(unittest.TestCase):
         self.assertTrue(ap["publish"]["ok"])
         self.assertTrue(any(s["step"] == "yt-publish" for s in ap["steps"]))
 
+        # Verify viral-first 'auto' topic discovery (mocked YouTube RSS feed)
+        from unittest.mock import patch
+        fake_feed = {
+            "channel": "TechTest",
+            "channel_id": "UC_TEST",
+            "videos": [
+                {"channel": "TechTest", "title": "Normal video 1", "views": 1000},
+                {"channel": "TechTest", "title": "Normal video 2", "views": 1100},
+                {"channel": "TechTest", "title": "Normal video 3", "views": 950},
+                {"channel": "TechTest", "title": "Why 95% of AI Tools Fail in 2026", "views": 9500},
+            ],
+        }
+        with patch("engine.skills_orchestrator.fetch_channel_feed", return_value=fake_feed):
+            auto_ap = run_autopilot(
+                topic="auto",
+                channels=["UC_TEST"],
+                auto_publish=True,
+                dry_run=True,
+                save_bundle=False,
+            )
+        self.assertEqual(auto_ap["steps"][0]["step"], "yt-viral")
+        self.assertIn("Why 95% of AI Tools Fail in 2026", auto_ap["topic"])
+        self.assertTrue(auto_ap["publish"]["ok"])
+
 
 
 if __name__ == "__main__":

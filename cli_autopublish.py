@@ -11,7 +11,8 @@ from engine.skills_orchestrator import run_autopilot
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run YouTube Agent Auto-Pilot & Publisher")
-    parser.add_argument("--topic", required=True, help="Video topic or idea")
+    parser.add_argument("--topic", default="auto", help="Video topic, or 'auto' to find #1 viral YouTube video first")
+    parser.add_argument("--channels", default="", help="Comma-separated YouTube channel IDs/@handles to scan for viral outliers")
     parser.add_argument("--thumb", default="", help="Thumbnail text (1-3 words)")
     parser.add_argument("--video", default="", help="Path to video file (.mp4/.mov/.mkv/.webm)")
     parser.add_argument("--thumbnail", default="", help="Path to thumbnail image (.png/.jpg)")
@@ -26,9 +27,12 @@ def main() -> int:
     if args.transcript and Path(args.transcript).is_file():
         transcript_text = Path(args.transcript).read_text(encoding="utf-8", errors="replace")
 
+    channels = [c.strip() for c in args.channels.split(",") if c.strip()] if args.channels else None
+
     bundle = run_autopilot(
         topic=args.topic,
         thumb_text=args.thumb,
+        channels=channels,
         transcript_text=transcript_text,
         video_path=args.video,
         thumbnail_path=args.thumbnail,
@@ -41,6 +45,7 @@ def main() -> int:
     print(json.dumps({
         "topic": bundle["topic"],
         "steps": bundle["steps"],
+        "viral_outliers": (bundle.get("viral") or {}).get("outliers", [])[:3],
         "saved_to": bundle.get("saved_to"),
         "publish": bundle.get("publish"),
     }, indent=2))
