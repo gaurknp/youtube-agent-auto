@@ -271,6 +271,23 @@ class TestYouTubeAgentStudio(unittest.TestCase):
         self.assertIn("Why 95% of AI Tools Fail in 2026", auto_ap["topic"])
         self.assertTrue(auto_ap["publish"]["ok"])
 
+    def test_video_renderer(self):
+        import tempfile
+        from engine.video_renderer import render_bundle_video
+
+        with tempfile.TemporaryDirectory() as td:
+            res = render_bundle_video(
+                out_dir=Path(td),
+                title="Test Real Video Render",
+                hook_text="You're missing this one music production trick.",
+                script_text="[0:00 - 0:15] HOOK\n\"Hook line\"\n\n[0:15 - 0:45] THE TURN\n\"Turn line\"",
+                thumb_text="SURMASTI",
+                sec_per_slide=1,
+            )
+            self.assertTrue(Path(res["video_path"]).is_file())
+            self.assertGreater(Path(res["video_path"]).stat().st_size, 5000)
+            self.assertTrue(Path(res["thumbnail_path"]).is_file())
+
 
 
 if __name__ == "__main__":

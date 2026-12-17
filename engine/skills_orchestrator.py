@@ -19,6 +19,7 @@ from .tools_runner import (
 )
 from .youtube_fetcher import fetch_channel_feed
 from .youtube_publisher import publish_video
+from .video_renderer import render_bundle_video
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT_DIR / "skills"
@@ -483,6 +484,7 @@ def run_autopilot(
     publish_at: str = "",
     auto_publish: bool = False,
     dry_run: bool = True,
+    render_video: bool = False,
 ) -> dict[str, Any]:
     """Run the full automated YouTube pipeline across all applicable skills & tools."""
     steps: list[dict[str, Any]] = []
@@ -596,7 +598,38 @@ def run_autopilot(
     audit_res = run_yt_audit(audit_ctx)
     steps.append({"step": "yt-audit", "status": "done", "summary": "Generated ONE priority fix"})
 
-    # 12. Optional Auto-Publish to YouTube (or Dry-Run Verification)
+    # 12. Optional Auto-Render Real HD Video + Thumbnail & Auto-Publish
+    out_dir: Path | None = None
+    if save_bundle:
+        slug = re.sub(r"[^a-z0-9]+", "-", topic.lower()).strip("-")[:40] or "bundle"
+        ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+        out_dir = OUTPUT_DIR / f"{ts}_{slug}"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "script.md").write_text(script_res["script"], encoding="utf-8")
+        (out_dir / "seo.txt").write_text(seo_res["seo_block"], encoding="utf-8")
+        if chapters_block:
+            (out_dir / "chapters.txt").write_text(chapters_block, encoding="utf-8")
+
+    rendered = None
+    if (render_video or (auto_publish and not video_path.strip())) and save_bundle and out_dir is not None:
+        top_viral = (viral_res.get("outliers") or [None])[0] if viral_res else None
+        rendered = render_bundle_video(
+            out_dir=out_dir,
+            title=best_title[:100],
+            hook_text=script_res["winning_hook"]["hook"],
+            script_text=script_res["script"],
+            thumb_text=thumb_text or "SURMASTI",
+            viral_info=top_viral,
+        )
+        video_path = rendered["video_path"]
+        if not thumbnail_path.strip():
+            thumbnail_path = rendered["thumbnail_path"]
+        steps.append({
+            "step": "yt-render",
+            "status": "done",
+            "summary": f"Rendered {rendered['duration_sec']}s HD MP4 + PNG thumbnail",
+        })
+
     default_tags = [topic, f"{topic} workflow", "youtube automation", "creator tools"]
     publish_ready = {
         "title": best_title[:100],
@@ -644,6 +677,7 @@ def run_autopilot(
         "retention": retention_res,
         "comment": comment_res,
         "audit": audit_res,
+        "rendered": rendered,
         "publish_ready": publish_ready,
         "publish": publish_res,
         "permission_gate": (
@@ -652,16 +686,8 @@ def run_autopilot(
         ),
     }
 
-    if save_bundle:
-        slug = re.sub(r"[^a-z0-9]+", "-", topic.lower()).strip("-")[:40] or "bundle"
-        ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-        out_dir = OUTPUT_DIR / f"{ts}_{slug}"
-        out_dir.mkdir(parents=True, exist_ok=True)
+    if save_bundle and out_dir is not None:
         (out_dir / "bundle.json").write_text(json.dumps(bundle, indent=2), encoding="utf-8")
-        (out_dir / "script.md").write_text(script_res["script"], encoding="utf-8")
-        (out_dir / "seo.txt").write_text(seo_res["seo_block"], encoding="utf-8")
-        if chapters_block:
-            (out_dir / "chapters.txt").write_text(chapters_block, encoding="utf-8")
         bundle["saved_to"] = str(out_dir)
 
     return bundle
