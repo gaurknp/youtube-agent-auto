@@ -81,7 +81,7 @@ def generate_text(
 
     try:
         if prov == "gemini":
-            m = model or "gemini-2.5-flash"
+            m = model or "gemini-3.8-flash"
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={api_key}"
             payload = {
                 "system_instruction": {"parts": [{"text": system_prompt}]},
