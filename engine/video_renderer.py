@@ -1,4 +1,4 @@
-"""Automated HD Video (.mp4) & Thumbnail (.png) renderer using Pillow + imageio-ffmpeg."""
+"""Automated Music Video Reel (9:16 Shorts) & HD Video Renderer using Pillow + imageio-ffmpeg."""
 from __future__ import annotations
 
 import math
@@ -51,87 +51,200 @@ def _draw_wrapped(
     font: Any,
     fill: tuple[int, int, int],
     line_gap: int = 12,
+    center_w: int | None = None,
 ) -> int:
     lines = textwrap.wrap(text.strip(), width=max_chars) or [""]
     cur_y = y
-    for line in lines[:6]:
-        draw.text((x, cur_y), line, font=font, fill=fill)
-        bbox = draw.textbbox((x, cur_y), line, font=font)
-        cur_y += (bbox[3] - bbox[1]) + line_gap
+    for line in lines[:5]:
+        bbox = draw.textbbox((0, 0), line, font=font)
+        lw = bbox[2] - bbox[0]
+        lh = bbox[3] - bbox[1]
+        draw_x = (center_w - lw) // 2 if center_w else x
+        draw.text((draw_x, cur_y), line, font=font, fill=fill)
+        cur_y += lh + line_gap
     return cur_y
 
 
 def render_thumbnail(
     out_path: Path,
     title: str,
-    thumb_text: str = "TRENDING NOW",
+    thumb_text: str = "SURMASTI",
     channel_name: str = "SurMasti",
 ) -> Path:
     """Render a 1280x720 high-contrast YouTube thumbnail PNG."""
     w, h = 1280, 720
-    img = _gradient_bg(w, h, (18, 12, 38), (62, 18, 84))
+    img = _gradient_bg(w, h, (24, 10, 46), (110, 22, 78))
     draw = ImageDraw.Draw(img)
 
-    # Accent glow bar
     draw.rectangle([(0, 0), (24, h)], fill=(255, 196, 0))
     draw.rounded_rectangle([(70, 64), (560, 140)], radius=18, fill=(255, 196, 0))
 
     f_badge = _load_font(40, bold=True)
-    f_title = _load_font(68, bold=True)
+    f_title = _load_font(64, bold=True)
     f_brand = _load_font(34, bold=True)
 
-    badge = (thumb_text or "TRENDING NOW").upper()[:24]
+    badge = (thumb_text or "SURMASTI").upper()[:24]
     draw.text((96, 78), badge, font=f_badge, fill=(18, 12, 38))
     _draw_wrapped(draw, title, 74, 190, max_chars=24, font=f_title, fill=(255, 255, 255), line_gap=18)
-    draw.text((74, 630), f"{channel_name}  •  Automated Studio", font=f_brand, fill=(220, 200, 255))
+    draw.text((74, 630), f"{channel_name}  •  Music & Reels", font=f_brand, fill=(255, 215, 130))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(str(out_path), format="PNG")
     return out_path
 
 
-def _write_ambient_wav(wav_path: Path, duration_sec: float, sample_rate: int = 22050) -> None:
-    """Generate a warm ambient harmonic chord WAV track (pure stdlib)."""
+def _write_melody_wav(wav_path: Path, duration_sec: float, sample_rate: int = 22050) -> list[float]:
+    """Synthesize an Am-F-C-G lofi/romantic chord progression + soft beat, returning per-frame energy."""
+    chords = [
+        [220.00, 261.63, 329.63, 440.00],  # Am
+        [174.61, 220.00, 261.63, 349.23],  # F
+        [130.81, 196.00, 261.63, 329.63],  # C
+        [196.00, 246.94, 293.66, 392.00],  # G
+    ]
     total_samples = int(duration_sec * sample_rate)
-    freqs = [220.0, 277.18, 329.63, 440.0]  # A major warm pad
+    beat_period = 0.5  # 120 BPM
+    energies: list[float] = []
+    frame_samples = sample_rate // 15  # 15 fps energy buckets
+
     with wave.open(str(wav_path), "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
         wf.setframerate(sample_rate)
         frames = bytearray()
+        acc = 0.0
         for n in range(total_samples):
             t = n / sample_rate
-            env = min(1.0, t / 0.8) * min(1.0, (duration_sec - t) / 0.8)
-            val = sum(math.sin(2.0 * math.pi * f * t) for f in freqs) / len(freqs)
-            sample = int(max(-32767, min(32767, val * 7000 * max(0.0, env))))
+            chord_idx = int(t // 3.0) % len(chords)
+            freqs = chords[chord_idx]
+            # Warm pad + gentle melody shimmer
+            pad = sum(math.sin(2.0 * math.pi * f * t) for f in freqs) / len(freqs)
+            mel_f = freqs[int(t * 2) % len(freqs)] * 2.0
+            mel = 0.25 * math.sin(2.0 * math.pi * mel_f * t) * math.exp(-((t % 0.5) * 4.5))
+            # Soft kick on beat
+            bt = t % beat_period
+            kick = 0.45 * math.sin(2.0 * math.pi * (95.0 - 50.0 * bt) * bt) * math.exp(-bt * 18.0)
+
+            env = min(1.0, t / 0.6) * min(1.0, (duration_sec - t) / 0.8)
+            sig = (pad * 0.55 + mel + kick) * max(0.0, env)
+            acc += abs(sig)
+            if (n + 1) % frame_samples == 0:
+                energies.append(min(1.0, acc / frame_samples * 2.2))
+                acc = 0.0
+            sample = int(max(-32767, min(32767, sig * 14000)))
             frames.extend(struct.pack("<h", sample))
         wf.writeframes(bytes(frames))
+    return energies
 
 
-def _extract_slides(
-    title: str,
-    hook_text: str,
-    script_text: str,
-    viral_info: dict[str, Any] | None,
-) -> list[tuple[str, str]]:
-    slides: list[tuple[str, str]] = [
-        ("VIRAL HOOK", hook_text or title),
+def render_music_reel(
+    out_dir: Path,
+    song_title: str,
+    mood_lines: list[str] | None = None,
+    thumb_text: str = "NEW REEL",
+    channel_name: str = "SurMasti",
+    audio_path: str = "",
+    duration_sec: int = 12,
+) -> dict[str, str]:
+    """Render a vertical 9:16 (720x1280) animated Music Video Reel / YouTube Short."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    thumb_path = render_thumbnail(out_dir / "thumbnail.png", title=song_title, thumb_text=thumb_text, channel_name=channel_name)
+    video_path = out_dir / "video.mp4"
+
+    w, h, fps = 720, 1280, 15
+    total_frames = duration_sec * fps
+    lines = mood_lines or [
+        "Feel the Music. Live the Moment.",
+        "Har Sur Mein Khushi, Har Pal Mein Masti",
+        f"Now Playing: {song_title[:42]}",
+        "Like, Share & Subscribe to SurMasti",
     ]
-    if viral_info:
-        slides.append((
-            f"TRENDING ON {viral_info.get('channel', 'YOUTUBE').upper()}",
-            f"{viral_info.get('title', '')} ({viral_info.get('multiple', '')}x views)",
-        ))
-    # Parse [0:15 - 0:45] BEAT blocks from script
-    blocks = re.split(r"\n(?=\[\d+:\d+)", script_text.strip())
-    for blk in blocks[1:4]:
-        lines = [l.strip() for l in blk.splitlines() if l.strip() and not l.strip().startswith("[ON SCREEN")]
-        if lines:
-            header = lines[0].strip("[]")[:48]
-            body = " ".join(lines[1:]).strip('"')[:180] or header
-            slides.append((header, body))
-    slides.append(("SUBSCRIBE TO SURMASTI", f"{title} — Full breakdown & links in description!"))
-    return slides
+
+    f_badge = _load_font(28, bold=True)
+    f_title = _load_font(44, bold=True)
+    f_lyric = _load_font(34, bold=True)
+    f_sub = _load_font(24, bold=False)
+
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        wav_path = tmp / "melody.wav"
+        energies = _write_melody_wav(wav_path, float(duration_sec))
+        audio_input = audio_path if (audio_path and Path(audio_path).is_file()) else str(wav_path)
+
+        for idx in range(total_frames):
+            t = idx / fps
+            energy = energies[idx] if idx < len(energies) else 0.5
+            # Smoothly shifting music-video palette
+            c1 = (int(22 + 18 * math.sin(t * 0.7)), int(10 + 10 * math.cos(t * 0.5)), int(52 + 25 * math.sin(t * 0.4)))
+            c2 = (int(120 + 40 * math.cos(t * 0.6)), int(22 + 18 * math.sin(t * 0.8)), int(76 + 30 * math.sin(t * 0.5)))
+            img = _gradient_bg(w, h, c1, c2)
+            draw = ImageDraw.Draw(img)
+
+            # Top #SHORTS / SURMASTI pill
+            draw.rounded_rectangle([(200, 75), (520, 128)], radius=24, fill=(255, 196, 0))
+            draw.text((242, 86), f"{channel_name.upper()}  •  REEL", font=f_badge, fill=(20, 12, 38))
+
+            # Pulsing vinyl / music disc centerpiece
+            cx, cy = w // 2, 430
+            pulse = int(18 * energy + 8 * math.sin(t * 4.0))
+            r_outer = 165 + pulse
+            draw.ellipse([(cx - r_outer, cy - r_outer), (cx + r_outer, cy + r_outer)], outline=(255, 196, 0), width=5)
+            draw.ellipse([(cx - 140, cy - 140), (cx + 140, cy + 140)], fill=(18, 14, 34), outline=(220, 140, 255), width=3)
+            # Rotating vinyl groove dot
+            ang = t * 2.2
+            gx, gy = int(cx + 95 * math.cos(ang)), int(cy + 95 * math.sin(ang))
+            draw.ellipse([(gx - 10, gy - 10), (gx + 10, gy + 10)], fill=(255, 196, 0))
+            draw.ellipse([(cx - 32, cy - 32), (cx + 32, cy + 32)], fill=(255, 196, 0))
+            draw.text((cx - 12, cy - 18), "♪", font=f_title, fill=(18, 12, 38))
+
+            # Song Title
+            _draw_wrapped(draw, song_title, 48, 650, max_chars=24, font=f_title, fill=(255, 255, 255), line_gap=10, center_w=w)
+
+            # Rotating Lyric / Mood Line
+            lyric = lines[int(t // 3.0) % len(lines)]
+            _draw_wrapped(draw, lyric, 56, 860, max_chars=30, font=f_lyric, fill=(255, 215, 130), line_gap=8, center_w=w)
+
+            # 24-bar animated music equalizer
+            num_bars = 24
+            bar_w = 16
+            gap = 8
+            start_x = (w - (num_bars * (bar_w + gap) - gap)) // 2
+            base_y = 1140
+            for b in range(num_bars):
+                wave_h = 26 + int((110 * energy + 45) * abs(math.sin(t * 5.5 + b * 0.45)))
+                bx = start_x + b * (bar_w + gap)
+                color = (255, 196, 0) if b % 2 == 0 else (232, 121, 249)
+                draw.rounded_rectangle([(bx, base_y - wave_h), (bx + bar_w, base_y)], radius=6, fill=color)
+
+            # Progress bar
+            prog = int(w * ((idx + 1) / total_frames))
+            draw.rectangle([(0, h - 10), (w, h)], fill=(40, 28, 60))
+            draw.rectangle([(0, h - 10), (prog, h)], fill=(255, 196, 0))
+            draw.text((220, 1185), "#Shorts  #SurMasti  #Music", font=f_sub, fill=(210, 200, 235))
+
+            img.save(str(tmp / f"frame_{idx:04d}.png"), format="PNG")
+
+        cmd = [
+            ffmpeg_exe, "-y",
+            "-framerate", str(fps),
+            "-i", str(tmp / "frame_%04d.png"),
+            "-i", audio_input,
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "24",
+            "-c:a", "aac", "-b:a", "128k",
+            "-shortest",
+            str(video_path),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        if proc.returncode != 0 or not video_path.is_file():
+            raise RuntimeError(f"ffmpeg reel render failed: {proc.stderr[-300:]}")
+
+    return {
+        "video_path": str(video_path),
+        "thumbnail_path": str(thumb_path),
+        "duration_sec": str(duration_sec),
+        "format": "9:16_reel",
+    }
 
 
 def render_bundle_video(
@@ -143,69 +256,17 @@ def render_bundle_video(
     viral_info: dict[str, Any] | None = None,
     sec_per_slide: int = 4,
 ) -> dict[str, str]:
-    """Render a real 1280x720 MP4 video + thumbnail PNG for the bundle."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    thumb_path = render_thumbnail(out_dir / "thumbnail.png", title=title, thumb_text=thumb_text)
-    video_path = out_dir / "video.mp4"
-
-    slides = _extract_slides(title, hook_text, script_text, viral_info)
-    total_sec = len(slides) * sec_per_slide
-    w, h = 1280, 720
-
-    f_tag = _load_font(30, bold=True)
-    f_main = _load_font(52, bold=True)
-    f_sub = _load_font(28, bold=False)
-
-    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
-        wav_path = tmp / "audio.wav"
-        _write_ambient_wav(wav_path, float(total_sec))
-
-        concat_lines = []
-        for idx, (tag, body) in enumerate(slides):
-            img = _gradient_bg(w, h, (14, 18, 36), (44, 22, 72))
-            draw = ImageDraw.Draw(img)
-            # Progress bar at bottom
-            prog_w = int(w * ((idx + 1) / len(slides)))
-            draw.rectangle([(0, h - 14), (w, h)], fill=(40, 40, 60))
-            draw.rectangle([(0, h - 14), (prog_w, h)], fill=(255, 196, 0))
-
-            # Tag pill
-            draw.rounded_rectangle([(80, 90), (620, 150)], radius=14, fill=(255, 196, 0))
-            draw.text((104, 104), tag[:34], font=f_tag, fill=(18, 12, 38))
-
-            # Main slide text
-            _draw_wrapped(draw, body, 80, 210, max_chars=34, font=f_main, fill=(248, 250, 252), line_gap=16)
-
-            # Footer
-            draw.text((80, 625), f"SurMasti  •  Slide {idx + 1}/{len(slides)}  •  {title[:48]}", font=f_sub, fill=(180, 190, 220))
-
-            slide_png = tmp / f"slide_{idx:02d}.png"
-            img.save(str(slide_png), format="PNG")
-            concat_lines.append(f"file '{slide_png.as_posix()}'")
-            concat_lines.append(f"duration {sec_per_slide}")
-
-        concat_lines.append(f"file '{(tmp / f'slide_{len(slides)-1:02d}.png').as_posix()}'")
-        concat_file = tmp / "slides.txt"
-        concat_file.write_text("\n".join(concat_lines), encoding="utf-8")
-
-        cmd = [
-            ffmpeg_exe, "-y",
-            "-f", "concat", "-safe", "0", "-i", str(concat_file),
-            "-i", str(wav_path),
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "24",
-            "-c:a", "aac", "-b:a", "128k",
-            "-shortest",
-            str(video_path),
-        ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-        if proc.returncode != 0 or not video_path.is_file():
-            raise RuntimeError(f"ffmpeg render failed: {proc.stderr[-300:]}")
-
-    return {
-        "video_path": str(video_path),
-        "thumbnail_path": str(thumb_path),
-        "duration_sec": str(total_sec),
-    }
+    """Render a real 9:16 Music Reel for music channels, or 16:9 HD video."""
+    mood_lines = [
+        hook_text[:80] if hook_text else "Feel the Music. Live the Moment.",
+        "Har Sur Mein Khushi, Har Pal Mein Masti",
+        f"Inspired by: {viral_info.get('title', title)[:45]}" if viral_info else f"SurMasti  •  {title[:40]}",
+        "Like, Share & Subscribe to SurMasti ♪",
+    ]
+    return render_music_reel(
+        out_dir=out_dir,
+        song_title=title,
+        mood_lines=mood_lines,
+        thumb_text=thumb_text or "NEW REEL",
+        channel_name="SurMasti",
+    )

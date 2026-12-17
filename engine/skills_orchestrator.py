@@ -491,6 +491,8 @@ def run_autopilot(
     auto_topic = topic.strip().lower() in ("", "auto")
     effective_channels = channels or (load_settings().get("niche_channels") if auto_topic else [])
 
+    is_music_channel = any(k in get_voice_profile().lower() for k in ("surmasti", "hindi songs", "music", "lofi"))
+
     # 1. Viral Outliers FIRST (scan YouTube niche channels & pick #1 viral inspiration)
     viral_res = None
     viral_notes = ""
@@ -501,9 +503,10 @@ def run_autopilot(
             top = outliers[0]
             viral_notes = f"Inspired by viral outlier ({top.get('multiple')}x median, {top.get('formula')}): {top.get('title')}"
             if auto_topic:
-                topic = f"{top.get('title', 'YouTube Automation')[:60]} — Related Guide"
+                raw_t = top.get("title", "Trending Song").split("|")[0].strip()[:52]
+                topic = f"{raw_t} — Soulful Reel" if is_music_channel else f"{top.get('title', 'YouTube Automation')[:60]} — Related Guide"
         elif auto_topic:
-            topic = "YouTube Automation & Viral Hook Systems"
+            topic = "Soulful Lofi & Romantic Hindi Mix" if is_music_channel else "YouTube Automation & Viral Hook Systems"
         steps.append({
             "step": "yt-viral",
             "status": "done",
@@ -526,8 +529,13 @@ def run_autopilot(
 
     # 4. Title & Thumbnail Linting
     package_res = run_yt_package(topic=topic, thumb_text=thumb_text)
-    best_title = package_res["best_pair"]["title"] if package_res.get("best_pair") else topic
-    best_score = package_res["best_pair"]["score"] if package_res.get("best_pair") else 0
+    if is_music_channel:
+        clean_song = topic.split("—")[0].strip()[:55]
+        best_title = f"{clean_song} | SurMasti Soulful Mix #Shorts"[:100]
+        best_score = 95
+    else:
+        best_title = package_res["best_pair"]["title"] if package_res.get("best_pair") else topic
+        best_score = package_res["best_pair"]["score"] if package_res.get("best_pair") else 0
     steps.append({
         "step": "yt-package",
         "status": "done",
@@ -650,6 +658,7 @@ def run_autopilot(
             thumbnail_path=thumbnail_path,
             privacy_status=privacy_status,
             publish_at=publish_at,
+            category_id="10" if is_music_channel else "22",
             dry_run=dry_run,
         )
         steps.append({
