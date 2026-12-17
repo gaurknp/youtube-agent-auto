@@ -18,8 +18,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "watcher_enabled": False,
     "watcher_interval_sec": 10,
     "niche_channels": [
-        "UCXuqSBlHAE6Xw-yeJA0Tunw",
-        "UCBJycsmduvYEL83R_U4JriQ",
+        "UCq-Fj5jknLsUf-MWSy4_brA",
+        "UCFFbwnve3yF62-tVXkTyHqg",
+        "UCSJ4gkVC6NrvII8umztf0Ow",
     ],
 }
 

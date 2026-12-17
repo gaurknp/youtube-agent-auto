@@ -10,7 +10,7 @@ on:
       channels:
         description: "Comma-separated YouTube channel IDs or @handles to scan for viral videos"
         required: false
-        default: "UCXuqSBlHAE6Xw-yeJA0Tunw,UCBJycsmduvYEL83R_U4JriQ"
+        default: "UCq-Fj5jknLsUf-MWSy4_brA,UCFFbwnve3yF62-tVXkTyHqg,UCSJ4gkVC6NrvII8umztf0Ow"
       thumb_text:
         description: "Thumbnail text (1-3 words)"
         required: false
