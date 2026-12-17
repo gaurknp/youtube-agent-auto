@@ -15,7 +15,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "api_key": "",
     "model": "",
     "ollama_url": "http://localhost:11434",
-    "watcher_enabled": False,
+    "watcher_enabled": True,
     "watcher_interval_sec": 10,
     "niche_channels": [
         "UCq-Fj5jknLsUf-MWSy4_brA",
