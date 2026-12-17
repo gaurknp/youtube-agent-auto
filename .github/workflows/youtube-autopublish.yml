@@ -1,0 +1,65 @@
+name: YouTube Auto-Publish Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Video topic or idea"
+        required: true
+        default: "Automating YouTube Workflows"
+      thumb_text:
+        description: "Thumbnail text (1-3 words)"
+        required: false
+        default: "ZERO MANUAL"
+      video_path:
+        description: "Optional repo-relative video file path"
+        required: false
+        default: ""
+      privacy:
+        description: "YouTube privacy status (private, unlisted, public)"
+        required: false
+        default: "private"
+      live_upload:
+        description: "Set true to upload live to YouTube (false = safe dry-run)"
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+
+jobs:
+  verify-and-autopublish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run sandbox verification tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Run Auto-Pilot & Publish
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          LIVE_FLAG=""
+          if [ "${{ inputs.live_upload }}" = "true" ]; then
+            LIVE_FLAG="--live"
+          fi
+          python cli_autopublish.py \
+            --topic "${{ inputs.topic }}" \
+            --thumb "${{ inputs.thumb_text }}" \
+            --video "${{ inputs.video_path }}" \
+            --privacy "${{ inputs.privacy }}" \
+            --publish $LIVE_FLAG

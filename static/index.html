@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YouTube Agent Studio — 11 Skills · 6 Tools · Auto-Pilot</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo">YT</div>
+        <div>
+          <h1>YouTube Agent</h1>
+          <p>11 Skills · 6 Tools</p>
+        </div>
+      </div>
+      <nav class="nav">
+        <button class="nav-btn active" data-tab="autopilot">Auto-Pilot Pipeline</button>
+        <button class="nav-btn" data-tab="publish">YouTube &amp; GitHub Publish</button>
+        <button class="nav-btn" data-tab="skills">11 Skills Studio</button>
+        <button class="nav-btn" data-tab="tools">6 Tools Lab</button>
+        <button class="nav-btn" data-tab="watcher">Watcher &amp; Outputs</button>
+        <button class="nav-btn" data-tab="settings">Voice &amp; AI Settings</button>
+      </nav>
+      <div class="status-box">
+        <div class="status-row"><span>Engine</span><span class="badge ok" id="status-engine">Online</span></div>
+        <div class="status-row" style="cursor:pointer" onclick="showTab('settings')" title="Click to configure AI provider"><span>AI Mode</span><span class="badge" id="status-ai">Built-in</span></div>
+        <div class="status-row" style="cursor:pointer" onclick="showTab('watcher')"><span>Watcher</span><span class="badge" id="status-watcher">Paused</span></div>
+        <div class="status-row" style="cursor:pointer" onclick="showTab('publish')"><span>YouTube</span><span class="badge warn" id="status-yt">Not Linked</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- AUTO-PILOT TAB -->
+      <section id="tab-autopilot" class="tab active">
+        <header class="tab-header">
+          <div>
+            <h2>Full Auto-Pilot Pipeline</h2>
+            <p>Runs the entire 11-skill chain automatically and stops at your permission gate before publishing.</p>
+          </div>
+          <button class="btn secondary" id="btn-fill-sample">Load Sample Inputs</button>
+        </header>
+
+        <div class="card grid-2">
+          <div>
+            <label>Video Topic / Idea *</label>
+            <input id="ap-topic" type="text" placeholder="e.g. Automating YouTube scripts and retention checks" />
+          </div>
+          <div>
+            <label>Thumbnail Text (1–3 words)</label>
+            <input id="ap-thumb" type="text" placeholder="e.g. ZERO MANUAL" />
+          </div>
+          <div>
+            <label>Available Hours / Week</label>
+            <input id="ap-hours" type="number" value="8" min="1" max="80" />
+          </div>
+          <div>
+            <label>Niche Channel IDs / @handles (optional, one per line)</label>
+            <textarea id="ap-channels" rows="2" placeholder="UCXuqSBlHAE6Xw-yeJA0Tunw"></textarea>
+          </div>
+          <div>
+            <label>Transcript (.srt / .vtt / Whisper JSON, optional)</label>
+            <textarea id="ap-transcript" rows="4" placeholder="Paste SRT transcript to auto-generate EDL, Chapters, Shorts & SEO..."></textarea>
+          </div>
+          <div>
+            <label>Retention CSV &amp; Comments (optional)</label>
+            <textarea id="ap-retention" rows="2" placeholder="Paste retention.csv rows (pos,pct)..."></textarea>
+            <textarea id="ap-comments" rows="2" class="mt-sm" placeholder="Paste viewer comments (one per line)..."></textarea>
+          </div>
+        </div>
+
+        <div class="actions-bar">
+          <button class="btn primary" id="btn-run-autopilot">Run Full Auto-Pilot</button>
+          <span class="muted" id="ap-status"></span>
+        </div>
+
+        <div id="ap-results" class="results-stack hidden">
+          <div class="card gate-card">
+            <div>
+              <h3>Permission Gate — Ship it, or change it?</h3>
+              <p id="ap-saved-path" class="muted"></p>
+            </div>
+            <div class="gate-actions">
+              <button class="btn success" id="btn-approve-bundle">Approve &amp; Lock Bundle</button>
+              <button class="btn primary" id="btn-send-to-publish">Send to YouTube Publisher</button>
+              <button class="btn secondary" id="btn-copy-bundle">Copy JSON</button>
+            </div>
+          </div>
+          <div id="ap-steps-badges" class="steps-row"></div>
+          <div id="ap-cards" class="cards-grid"></div>
+        </div>
+      </section>
+
+      <!-- YOUTUBE & GITHUB PUBLISH TAB -->
+      <section id="tab-publish" class="tab">
+        <header class="tab-header">
+          <div>
+            <h2>YouTube Data API v3 &amp; GitHub Auto-Publish</h2>
+            <p>Connect your YouTube channel once via OAuth2, test safely in Dry-Run mode, or automate uploads via Inbox Watcher &amp; GitHub Actions.</p>
+          </div>
+          <button class="btn secondary" id="btn-refresh-yt">Refresh Status</button>
+        </header>
+        <div class="cards-grid">
+          <div class="card">
+            <h3>1. Connect YouTube Channel (OAuth2)</h3>
+            <p class="muted" id="yt-conn-status">Checking YouTube connection...</p>
+            <label class="mt-sm">Google OAuth Client ID (or paste full client_secret.json below)</label>
+            <input id="yt-client-id" type="text" placeholder="123456-abc.apps.googleusercontent.com" />
+            <label class="mt-sm">Google OAuth Client Secret</label>
+            <input id="yt-client-secret" type="password" placeholder="GOCSPX-..." />
+            <div class="row mt-md">
+              <button class="btn secondary" id="btn-save-yt-client">Save OAuth Client</button>
+              <button class="btn primary" id="btn-connect-yt">Connect YouTube Channel</button>
+            </div>
+            <p class="muted mt-sm" id="yt-oauth-msg"></p>
+          </div>
+
+          <div class="card">
+            <h3>2. Publish / Schedule Video</h3>
+            <label>Video File Path (.mp4, .mov, .mkv, .webm)</label>
+            <input id="pub-video-path" type="text" placeholder="C:\path\to\video.mp4 (optional in Dry-Run)" />
+            <label class="mt-sm">Thumbnail File Path (.png, .jpg, optional)</label>
+            <input id="pub-thumb-path" type="text" placeholder="C:\path\to\thumbnail.png" />
+            <label class="mt-sm">Title (max 100 chars)</label>
+            <input id="pub-title" type="text" placeholder="7 Tools That Automate Your YouTube Workflow" />
+            <label class="mt-sm">Description + Chapters</label>
+            <textarea id="pub-desc" rows="4" placeholder="Video description and 0:00 chapters..."></textarea>
+            <label class="mt-sm">Tags (comma-separated)</label>
+            <input id="pub-tags" type="text" placeholder="youtube automation, creator tools" />
+            <div class="grid-2 mt-sm">
+              <div>
+                <label>Privacy</label>
+                <select id="pub-privacy">
+                  <option value="private">Private (Safe Default)</option>
+                  <option value="unlisted">Unlisted</option>
+                  <option value="public">Public</option>
+                </select>
+              </div>
+              <div>
+                <label>Schedule PublishAt (UTC ISO, optional)</label>
+                <input id="pub-schedule" type="text" placeholder="2026-12-20T15:00:00Z" />
+              </div>
+            </div>
+            <div class="row mt-md">
+              <button class="btn secondary" id="btn-publish-dry">Test Dry-Run</button>
+              <button class="btn success" id="btn-publish-live">Publish Live to YouTube</button>
+            </div>
+            <pre id="out-publish" class="output-pre hidden"></pre>
+          </div>
+
+          <div class="card">
+            <h3>3. GitHub Actions Auto-Publish</h3>
+            <p class="muted">Included workflow: <code>.github/workflows/youtube-autopublish.yml</code></p>
+            <ol class="muted" style="padding-left:18px;line-height:1.6">
+              <li>Push this folder to your GitHub repository.</li>
+              <li>In GitHub Repo &rarr; <strong>Settings &rarr; Secrets and variables &rarr; Actions</strong>, add:
+                <code>YOUTUBE_CLIENT_ID</code>, <code>YOUTUBE_CLIENT_SECRET</code>, <code>YOUTUBE_REFRESH_TOKEN</code>.</li>
+              <li>Trigger the workflow manually or on schedule to run the full pipeline &amp; publish automatically.</li>
+            </ol>
+          </div>
+
+          <div class="card">
+            <h3>4. Publish History</h3>
+            <pre id="yt-history" class="output-pre">No publish runs yet.</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- 11 SKILLS TAB -->
+      <section id="tab-skills" class="tab">
+        <header class="tab-header">
+          <div>
+            <h2>11 Skills Studio</h2>
+            <p>Run any individual skill from <code>Jakeschincariol/youtube-agent-skill</code>.</p>
+          </div>
+        </header>
+        <div class="skills-layout">
+          <div class="skill-list" id="skill-list"></div>
+          <div class="skill-runner card">
+            <div id="skill-detail-head"></div>
+            <div id="skill-form"></div>
+            <button class="btn primary mt-md" id="btn-run-skill">Run Skill</button>
+            <pre id="skill-output" class="output-pre hidden"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6 TOOLS LAB TAB -->
+      <section id="tab-tools" class="tab">
+        <header class="tab-header">
+          <div>
+            <h2>6 Python Tools Lab</h2>
+            <p>Direct zero-dependency analyzers: <code>hookscore</code>, <code>title</code>, <code>deadair</code>, <code>chapters</code>, <code>retention</code>, <code>swipe</code>.</p>
+          </div>
+        </header>
+        <div class="cards-grid">
+          <div class="card">
+            <h3>1. hookscore.py</h3>
+            <textarea id="t-hooks" rows="3" placeholder="One hook per line...">You're probably making this 1 mistake with YouTube hooks and losing 80% of viewers.</textarea>
+            <button class="btn primary mt-sm" onclick="runDirectTool('hookscore')">Score Hooks</button>
+            <pre id="out-hookscore" class="output-pre hidden"></pre>
+          </div>
+          <div class="card">
+            <h3>2. title.py</h3>
+            <input id="t-title" type="text" value="7 Tools That Automate Your YouTube Workflow" />
+            <input id="t-thumb" type="text" class="mt-sm" value="ZERO MANUAL" placeholder="Thumbnail text" />
+            <button class="btn primary mt-sm" onclick="runDirectTool('title')">Lint Pairing</button>
+            <pre id="out-title" class="output-pre hidden"></pre>
+          </div>
+          <div class="card">
+            <h3>3. deadair.py &amp; 4. chapters.py</h3>
+            <textarea id="t-srt" rows="4" placeholder="Paste .srt transcript..."></textarea>
+            <div class="row mt-sm">
+              <button class="btn primary" onclick="runDirectTool('deadair')">Run EDL</button>
+              <button class="btn secondary" onclick="runDirectTool('chapters')">Run Chapters</button>
+            </div>
+            <pre id="out-srt" class="output-pre hidden"></pre>
+          </div>
+          <div class="card">
+            <h3>5. retention.py</h3>
+            <textarea id="t-ret" rows="4" placeholder="Paste retention.csv rows..."></textarea>
+            <button class="btn primary mt-sm" onclick="runDirectTool('retention')">Analyze Retention</button>
+            <pre id="out-retention" class="output-pre hidden"></pre>
+          </div>
+          <div class="card">
+            <h3>6. swipe.py</h3>
+            <textarea id="t-swipe" rows="4" placeholder='[{"channel":"Ch","title":"97% quit","views":5000}, ...]'></textarea>
+            <button class="btn primary mt-sm" onclick="runDirectTool('swipe')">Find Outliers</button>
+            <pre id="out-swipe" class="output-pre hidden"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- WATCHER & OUTPUTS TAB -->
+      <section id="tab-watcher" class="tab">
+        <header class="tab-header">
+          <div>
+            <h2>Background Watcher &amp; Saved Outputs</h2>
+            <p>Drop <code>.srt</code>, <code>.vtt</code>, Whisper <code>.json</code>, or <code>retention.csv</code> into <code>inbox/</code> for automatic processing.</p>
+          </div>
+          <div class="row">
+            <button class="btn primary" id="btn-toggle-watcher">Toggle Watcher</button>
+            <button class="btn secondary" id="btn-scan-now">Scan Inbox Now</button>
+          </div>
+        </header>
+        <div class="cards-grid">
+          <div class="card">
+            <h3>Paths &amp; Logs</h3>
+            <p class="muted" id="watcher-paths"></p>
+            <pre id="watcher-logs" class="output-pre">No watcher events yet.</pre>
+          </div>
+          <div class="card">
+            <h3>Generated Output Bundles</h3>
+            <button class="btn secondary mb-sm" id="btn-refresh-outputs">Refresh</button>
+            <div id="outputs-list" class="outputs-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SETTINGS & VOICE TAB -->
+      <section id="tab-settings" class="tab">
+        <header class="tab-header">
+          <div>
+            <h2>Voice Profile &amp; AI Provider</h2>
+            <p>Works 100% offline with deterministic templates + 6 tools, or connect Gemini / OpenAI / Anthropic / Ollama.</p>
+          </div>
+        </header>
+        <div class="cards-grid">
+          <div class="card">
+            <h3>AI Provider Settings</h3>
+            <label>Provider</label>
+            <select id="set-provider">
+              <option value="offline">Offline (Zero API Key — Deterministic + 6 Tools)</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic Claude</option>
+              <option value="ollama">Local Ollama</option>
+            </select>
+            <label class="mt-sm">API Key (not needed for Offline or Ollama)</label>
+            <input id="set-key" type="password" placeholder="sk-... or AIza..." />
+            <label class="mt-sm">Model (optional)</label>
+            <input id="set-model" type="text" placeholder="e.g. gemini-2.5-flash, gpt-4o-mini, llama3.1" />
+            <label class="mt-sm">Ollama URL</label>
+            <input id="set-ollama" type="text" value="http://localhost:11434" />
+            <div class="row mt-md">
+              <button class="btn primary" id="btn-save-settings">Save AI Settings</button>
+              <button class="btn secondary" id="btn-test-ai">Test Connection</button>
+            </div>
+            <p class="muted mt-sm" id="settings-msg"></p>
+          </div>
+          <div class="card">
+            <h3>Creator Voice Profile (<code>voice.md</code>)</h3>
+            <textarea id="voice-editor" rows="14"></textarea>
+            <button class="btn primary mt-md" id="btn-save-voice">Save voice.md</button>
+            <span class="muted ml-sm" id="voice-msg"></span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

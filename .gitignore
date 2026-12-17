@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.env
+data/settings.json
+data/youtube_oauth.json
+data/youtube_tokens.json
+data/publish_history.json
+output/
+inbox/processed/
