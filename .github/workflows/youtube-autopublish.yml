@@ -1,6 +1,8 @@
 name: YouTube Auto-Publish Pipeline
 
 on:
+  schedule:
+    - cron: "0 */12 * * *"
   workflow_dispatch:
     inputs:
       topic:
@@ -14,7 +16,7 @@ on:
       thumb_text:
         description: "Thumbnail text (1-3 words)"
         required: false
-        default: "ZERO MANUAL"
+        default: "SURMASTI"
       video_path:
         description: "Optional repo-relative video file path"
         required: false
@@ -27,7 +29,7 @@ on:
         description: "Set true to upload live to YouTube (false = safe dry-run)"
         required: false
         type: boolean
-        default: false
+        default: true
   push:
     branches: [main]
 
@@ -49,28 +51,32 @@ jobs:
       - name: Run sandbox verification tests
         run: python -m unittest discover -s tests -v
 
-      - name: Scan Viral YouTube Videos & Build Related Video Bundle
-        if: github.event_name == 'workflow_dispatch'
+      - name: Scan Viral YouTube Videos, Render Reel & Publish to YouTube
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          LIVE_FLAG=""
-          if [ "${{ inputs.live_upload }}" = "true" ]; then
-            LIVE_FLAG="--live"
+          TOPIC="${{ inputs.topic }}"
+          CHANNELS="${{ inputs.channels }}"
+          THUMB="${{ inputs.thumb_text }}"
+          PRIVACY="${{ inputs.privacy }}"
+          LIVE_FLAG="--live"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.live_upload }}" != "true" ]; then
+            LIVE_FLAG=""
           fi
           python cli_autopublish.py \
-            --topic "${{ inputs.topic }}" \
-            --channels "${{ inputs.channels }}" \
-            --thumb "${{ inputs.thumb_text }}" \
+            --topic "${TOPIC:-auto}" \
+            --channels "${CHANNELS:-UCq-Fj5jknLsUf-MWSy4_brA,UCFFbwnve3yF62-tVXkTyHqg,UCSJ4gkVC6NrvII8umztf0Ow}" \
+            --thumb "${THUMB:-SURMASTI}" \
             --video "${{ inputs.video_path }}" \
-            --privacy "${{ inputs.privacy }}" \
+            --privacy "${PRIVACY:-private}" \
             --publish $LIVE_FLAG
 
       - name: Upload generated video bundle artifact
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
         uses: actions/upload-artifact@v4
         with:
           name: youtube-related-video-bundle

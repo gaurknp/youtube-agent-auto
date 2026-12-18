@@ -276,6 +276,43 @@ def get_publish_history() -> list[dict[str, Any]]:
     return _read_json(HISTORY_PATH, [])
 
 
+def get_recent_channel_titles(limit: int = 25) -> list[str]:
+    """Fetch recent uploaded video titles from the connected YouTube channel (for GitHub Actions deduplication)."""
+    token = get_valid_access_token()
+    if not token:
+        return []
+    try:
+        ch_resp = requests.get(
+            YT_CHANNELS_URL,
+            params={"part": "contentDetails", "mine": "true"},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+        if not ch_resp.ok:
+            return []
+        items = ch_resp.json().get("items", [])
+        if not items:
+            return []
+        uploads_pl = items[0].get("contentDetails", {}).get("relatedPlaylists", {}).get("uploads")
+        if not uploads_pl:
+            return []
+        pl_resp = requests.get(
+            "https://www.googleapis.com/youtube/v3/playlistItems",
+            params={"part": "snippet", "playlistId": uploads_pl, "maxResults": min(50, limit)},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+        if not pl_resp.ok:
+            return []
+        return [
+            it.get("snippet", {}).get("title", "")
+            for it in pl_resp.json().get("items", [])
+            if it.get("snippet", {}).get("title")
+        ]
+    except Exception:
+        return []
+
+
 def publish_video(
     video_path: str,
     title: str,

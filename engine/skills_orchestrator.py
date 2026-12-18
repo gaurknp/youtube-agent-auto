@@ -18,7 +18,7 @@ from .tools_runner import (
     run_title_lint,
 )
 from .youtube_fetcher import fetch_channel_feed
-from .youtube_publisher import get_publish_history, publish_video
+from .youtube_publisher import get_publish_history, get_recent_channel_titles, publish_video
 from .video_renderer import render_bundle_video
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -285,11 +285,37 @@ def run_yt_shorts(transcript_text: str, topic: str = "") -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 6. yt-seo
 # ---------------------------------------------------------------------------
+def _is_music_channel() -> bool:
+    return any(k in get_voice_profile().lower() for k in ("surmasti", "hindi songs", "music", "lofi"))
+
+
 def run_yt_seo(topic: str, title: str = "", chapters_block: str = "", transcript_text: str = "") -> dict[str, Any]:
     topic = topic.strip() or "YouTube Automation"
     title = title.strip() or topic
+    music_mode = _is_music_channel()
 
     def _fallback() -> str:
+        if music_mode:
+            clean = re.sub(r"[—|].*", "", topic).strip()
+            queries = [
+                f"{clean.lower()} lofi mix",
+                f"{clean.lower()} shorts reel",
+                "surmasti soulful music shorts",
+            ]
+            desc_lines = [
+                f"{title} — Feel the Music. Live the Moment.",
+                "Har Sur Mein Khushi, Har Pal Mein Masti | SurMasti",
+                "",
+                "Trending Search & Moods:",
+                *[f"- {q}" for q in queries],
+                "",
+                "#SurMasti #Shorts #Music #Lofi #HindiSongs #SoulfulMix",
+                "",
+                "Tags:",
+                f"{clean}, SurMasti, soulful music, lofi reel, hindi music shorts, trending reel",
+            ]
+            return "\n".join(desc_lines)
+
         queries = [
             f"how to automate {topic.lower()}",
             f"{topic.lower()} workflow 2026",
@@ -310,9 +336,10 @@ def run_yt_seo(topic: str, title: str = "", chapters_block: str = "", transcript
         ])
         return "\n".join(desc_lines)
 
+    prompt_kind = "music/reel SEO with hashtags and mood tags" if music_mode else "YouTube video SEO"
     text, used_ai = _ai_or_fallback(
         "yt-seo",
-        f"Title: {title}\nTopic: {topic}\nChapters:\n{chapters_block}\nTranscript excerpt:\n{transcript_text[:1200]}",
+        f"Generate {prompt_kind}.\nTitle: {title}\nTopic: {topic}\nChapters:\n{chapters_block}\nTranscript excerpt:\n{transcript_text[:1200]}",
         _fallback,
     )
     return {"skill": "yt-seo", "used_ai": used_ai, "seo_block": text, "gate": "Ship it, or change it?"}
@@ -491,27 +518,30 @@ def run_autopilot(
     auto_topic = topic.strip().lower() in ("", "auto")
     effective_channels = channels or (load_settings().get("niche_channels") if auto_topic else [])
 
-    is_music_channel = any(k in get_voice_profile().lower() for k in ("surmasti", "hindi songs", "music", "lofi"))
+    is_music_channel = _is_music_channel()
 
-    # 1. Viral Outliers FIRST (scan YouTube niche channels & pick #1 viral inspiration)
+    # 1. Viral Outliers FIRST (scan YouTube niche channels & pick #1 un-published viral inspiration)
     viral_res = None
     viral_notes = ""
     if effective_channels:
         viral_res = run_yt_viral(channels=effective_channels, min_multiple=1.5)
         outliers = viral_res.get("outliers") or []
         if outliers:
-            # Pick the highest viral outlier that hasn't already been published
-            published_titles = " ".join(str(h.get("title", "")).lower() for h in get_publish_history())
+            local_titles = [str(h.get("title", "")) for h in get_publish_history()]
+            remote_titles = get_recent_channel_titles() if auto_topic else []
+            published_titles = " ".join(t.lower() for t in (local_titles + remote_titles))
             chosen = outliers[0]
             for cand in outliers:
-                stem = cand.get("title", "").split("|")[0].strip()[:24].lower()
+                stem = cand.get("title", "").split("|")[0].strip()[:22].lower()
                 if stem and stem not in published_titles:
                     chosen = cand
                     break
             top = chosen
             viral_notes = f"Inspired by viral outlier ({top.get('multiple')}x median, {top.get('formula')}): {top.get('title')}"
             if auto_topic:
-                raw_t = top.get("title", "Trending Song").split("|")[0].strip()[:52]
+                raw_t = top.get("title", "Trending Song").split("|")[0].strip()
+                # Strip mismatched duration claims (e.g., "8 hours") for Shorts/Reels
+                raw_t = re.sub(r"\b\d+\s*(hours?|hrs?|minutes?|mins?)\s*(of)?\b", "", raw_t, flags=re.I).strip(" -|")[:52]
                 topic = f"{raw_t} — Soulful Reel" if is_music_channel else f"{top.get('title', 'YouTube Automation')[:60]} — Related Guide"
         elif auto_topic:
             topic = "Soulful Lofi & Romantic Hindi Mix" if is_music_channel else "YouTube Automation & Viral Hook Systems"
@@ -646,7 +676,11 @@ def run_autopilot(
             "summary": f"Rendered {rendered['duration_sec']}s HD MP4 + PNG thumbnail",
         })
 
-    default_tags = [topic, f"{topic} workflow", "youtube automation", "creator tools"]
+    if is_music_channel:
+        clean_song = topic.split("—")[0].strip()[:48]
+        default_tags = [clean_song, "SurMasti", "soulful music", "lofi reel", "hindi music shorts", "Shorts"]
+    else:
+        default_tags = [topic, f"{topic} workflow", "youtube automation", "creator tools"]
     publish_ready = {
         "title": best_title[:100],
         "description": seo_res.get("seo_block", ""),
