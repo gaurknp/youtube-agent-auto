@@ -133,11 +133,17 @@ def exchange_code(code: str, redirect_uri: str) -> dict[str, Any]:
     return {"ok": True, "status": status}
 
 
+_LAST_TOKEN_ERROR = ""
+
+
 def refresh_access_token() -> str | None:
+    global _LAST_TOKEN_ERROR
+    _LAST_TOKEN_ERROR = ""
     client = load_oauth_client()
     tokens = load_tokens()
     refresh_tok = tokens.get("refresh_token", "").strip()
     if not (client["client_id"] and client["client_secret"] and refresh_tok):
+        _LAST_TOKEN_ERROR = "Missing client_id, client_secret, or refresh_token."
         return None
     resp = requests.post(
         GOOGLE_TOKEN_URL,
@@ -150,6 +156,7 @@ def refresh_access_token() -> str | None:
         timeout=30,
     )
     if not resp.ok:
+        _LAST_TOKEN_ERROR = f"OAuth refresh failed ({resp.status_code}): {resp.text[:200]}"
         return None
     data = resp.json()
     tokens["access_token"] = data["access_token"]
@@ -370,7 +377,8 @@ def publish_video(
 
     token = get_valid_access_token()
     if not token:
-        return {"ok": False, "error": "YouTube channel not connected. Connect OAuth2 in the YouTube Publish tab first."}
+        detail = f" ({_LAST_TOKEN_ERROR})" if _LAST_TOKEN_ERROR else ""
+        return {"ok": False, "error": f"YouTube channel not connected{detail}. Reconnect OAuth2 in the YouTube Publish tab."}
 
     file_size = vp.stat().st_size  # type: ignore[union-attr]
     mime_type, _ = mimetypes.guess_type(str(vp))
