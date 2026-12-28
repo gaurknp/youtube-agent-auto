@@ -191,7 +191,7 @@ def get_youtube_status() -> dict[str, Any]:
 
     token = get_valid_access_token()
     if not token:
-        result["error"] = "Refresh token could not be refreshed."
+        result["error"] = _LAST_TOKEN_ERROR or "Refresh token could not be refreshed."
         return result
 
     try:

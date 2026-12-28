@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from engine.skills_orchestrator import run_autopilot
+from engine.youtube_publisher import get_valid_access_token, _LAST_TOKEN_ERROR
 
 
 def main() -> int:
@@ -28,6 +29,17 @@ def main() -> int:
         transcript_text = Path(args.transcript).read_text(encoding="utf-8", errors="replace")
 
     channels = [c.strip() for c in args.channels.split(",") if c.strip()] if args.channels else None
+
+    if args.publish and args.live:
+        tok = get_valid_access_token()
+        if not tok:
+            from engine import youtube_publisher as yp
+            print(json.dumps({
+                "ok": False,
+                "preflight_failed": True,
+                "error": f"YouTube OAuth preflight failed ({yp._LAST_TOKEN_ERROR}). Publish Google Cloud app to Production and reconnect OAuth2.",
+            }, indent=2))
+            return 1
 
     bundle = run_autopilot(
         topic=args.topic,
